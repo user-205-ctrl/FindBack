@@ -111,7 +111,9 @@ final class MessagesPanel extends JPanel {
             actions.add(read);
         }
         if (notification.getClaimId() != null || notification.getItemId() != null) {
-            JButton open = new JButton(notification.getClaimId() != null ? "查看认领记录" : "查看相关启事");
+            String label = notification.getClaimId() != null ? "查看认领记录"
+                    : MainWindow.opensMyPosts(account.role(), notification) ? "前往我的发布" : "查看相关启事";
+            JButton open = new JButton(label);
             open.addActionListener(event -> {
                 if (notification.isRead()) {
                     related.accept(notification);

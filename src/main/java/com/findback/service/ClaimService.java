@@ -59,9 +59,10 @@ public final class ClaimService {
 
     public List<ItemSummary> linkablePosts(Account account) {
         auth.requireActive(account, UserRole.STUDENT);
-        return items.findByPublisherId(account.id(), ItemStatus.PUBLISHED).stream()
+        return database.inTransaction(connection -> items.findByPublisherId(account.id(), ItemStatus.PUBLISHED).stream()
                 .filter(item -> item.type() == ItemType.LOST)
-                .toList();
+                .filter(item -> !claims.hasApprovedClaimForLostItem(connection, item.id()))
+                .toList());
     }
 
     public long apply(Account account, long itemId, Long lostId, String proof) {
@@ -77,6 +78,8 @@ public final class ClaimService {
                     "已有有效认领申请，请查看认领状态。");
             if (lostId != null) {
                 require(validLost(item(connection, lostId), account.id()), "请关联本人仍处于已发布状态的寻物启事。");
+                require(!claims.hasApprovedClaimForLostItem(connection, lostId),
+                        "这份寻物启事已有通过审核的关联认领，不能重复用于其他招领物品。");
             }
             LocalDateTime now = LocalDateTime.now();
             long id = claims.insert(connection, new ClaimRequest(0, itemId, account.id(), lostId, evidence,
@@ -168,6 +171,8 @@ public final class ClaimService {
         if (claim.getLostItemId() != null) {
             require(validLost(item(connection, claim.getLostItemId()), claim.getApplicantId()),
                     "关联的寻物启事已失效，请核实后驳回此申请。");
+            require(!claims.hasApprovedClaimForLostItem(connection, claim.getLostItemId()),
+                    "这份寻物启事已有关联的有效认领，请核实后驳回此申请。");
         }
         List<ClaimRequest> competing = claims.findByItemId(connection, item.id());
         require(competing.stream().noneMatch(other -> other.getStatus() == APPROVED || other.getStatus() == RETURNED),

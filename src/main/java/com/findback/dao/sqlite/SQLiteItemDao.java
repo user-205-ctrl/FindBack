@@ -43,7 +43,9 @@ public final class SQLiteItemDao extends SQLiteDao implements ItemDao {
             WHERE id = ? AND publisher_id = ? AND revision = ?
               AND status IN ('PENDING_REVIEW', 'PUBLISHED', 'REJECTED')
               AND EXISTS (SELECT 1 FROM users WHERE id = items.publisher_id AND role = 'STUDENT' AND status = 'ACTIVE')
-              AND NOT EXISTS (SELECT 1 FROM claims WHERE item_id = items.id AND status IN ('PENDING_REVIEW', 'APPROVED'))
+              AND NOT EXISTS (SELECT 1 FROM claims
+                              WHERE (item_id = items.id OR lost_item_id = items.id)
+                                AND status IN ('PENDING_REVIEW', 'APPROVED'))
             """;
 
     public SQLiteItemDao(DatabaseUtil database) {

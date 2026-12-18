@@ -21,6 +21,9 @@ public interface ClaimDao {
     List<Handover> findHandovers(long publisherId);
     boolean hasBlockingApplication(Connection connection, long itemId, long applicantId);
 
+    /** 同一份寻物启事至多支撑一份已通过审核的有效认领，避免一份失物证明被重复用于多件招领物品。 */
+    boolean hasApprovedClaimForLostItem(Connection connection, long lostItemId);
+
     boolean updateStatus(long id, ClaimStatus status, String reviewNote, Long reviewerId, LocalDateTime reviewedAt);
     boolean updateStatus(Connection connection, long id, ClaimStatus status, String reviewNote,
                          Long reviewerId, LocalDateTime reviewedAt);

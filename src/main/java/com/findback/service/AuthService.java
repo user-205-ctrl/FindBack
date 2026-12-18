@@ -32,6 +32,9 @@ public final class AuthService {
     private static final int SQLITE_CONSTRAINT_UNIQUE = 2067;
     private static final String INVALID_LOGIN = "账号或密码错误。";
     private static final String IDENTIFIER_IN_USE = "用户名或学号与已有账号的登录标识冲突。";
+    /** 用同等成本的校验均衡“账号不存在”的响应时间，不保存任何明文或真实凭据。 */
+    private static final PasswordUtil.PasswordHash ABSENT_ACCOUNT_CREDENTIAL =
+            PasswordUtil.hash("findback-absent-account-timing-equalizer".toCharArray());
 
     private final UserDao users;
     private final UserSession session = new UserSession();
@@ -103,15 +106,22 @@ public final class AuthService {
 
     public UserSession.Account login(String identifier, char[] password) {
         String loginIdentifier = normalized(identifier);
-        if (loginIdentifier.isEmpty() || password == null || password.length == 0) {
+        // 已注册密码最多 128 个码点；先拒绝超长输入，避免把任意大的 char[] 交给 PBKDF2。
+        if (loginIdentifier.isEmpty() || password == null || password.length == 0
+                || Character.codePointCount(password, 0, password.length) > PASSWORD_MAX) {
             throw new AuthException(INVALID_LOGIN);
         }
 
         try {
-            User user = users.findByLoginIdentifier(loginIdentifier)
-                    .orElseThrow(() -> new AuthException(INVALID_LOGIN));
-            if (user.getStatus() != UserStatus.ACTIVE
-                    || !PasswordUtil.verify(password, user.getPasswordHash(), user.getPasswordSalt())) {
+            User user = users.findByLoginIdentifier(loginIdentifier).orElse(null);
+            if (user == null) {
+                // 不存在的账号也执行一次同参数 PBKDF2，不因提前返回而泄露账号是否存在。
+                PasswordUtil.verify(password, ABSENT_ACCOUNT_CREDENTIAL.hash(), ABSENT_ACCOUNT_CREDENTIAL.salt());
+                throw new AuthException(INVALID_LOGIN);
+            }
+            boolean credentialMatches = PasswordUtil.verify(password, user.getPasswordHash(), user.getPasswordSalt());
+            if (user.getStatus() != UserStatus.ACTIVE || !credentialMatches) {
+                // 停用账号同样完成校验，避免通过响应快慢区分“账号禁用”和“密码错误”。
                 throw new AuthException(INVALID_LOGIN);
             }
             return session.open(user);
