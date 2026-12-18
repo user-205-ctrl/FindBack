@@ -1,6 +1,7 @@
 package com.findback.service;
 
 import com.findback.dao.sqlite.*;
+import com.findback.exception.ItemException;
 import com.findback.model.*;
 import com.findback.util.DatabaseInitializer;
 import com.findback.util.DatabaseUtil;
@@ -77,6 +78,19 @@ class StatisticsServiceTest {
         assertEquals(0, empty.counts().users());
         assertEquals("暂无数据", StatisticsService.rate(empty.counts()));
         assertTrue(empty.categories().isEmpty());
+    }
+
+    @Test
+    void boundsDailyStatisticsRangeBeforeMaterializingOrExportingMillionsOfDays() throws Exception {
+        LocalDate start = LocalDate.of(2025, 1, 1);
+        var largest = new DateRange(start, start.plusDays(StatisticsService.MAX_CUSTOM_DAYS - 1L));
+        assertEquals(StatisticsService.MAX_CUSTOM_DAYS, service.load(admin, largest).days().size());
+        var tooLarge = new DateRange(start, start.plusDays(StatisticsService.MAX_CUSTOM_DAYS));
+        assertThrows(ItemException.class, () -> service.load(admin, tooLarge));
+        assertThrows(ItemException.class, () -> service.load(admin, new DateRange(start, null)));
+        Path target = root.resolve("too-large.csv");
+        assertThrows(ItemException.class, () -> service.export(admin, tooLarge, target, false));
+        assertFalse(Files.exists(target));
     }
 
     @Test

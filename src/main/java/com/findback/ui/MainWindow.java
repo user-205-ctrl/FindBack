@@ -248,9 +248,23 @@ public final class MainWindow extends JPanel implements AutoCloseable {
                 return new ManagedView(detail, items.fullImage(detail.item().imagePath()));
             }, result -> ItemDetailDialog.openManaged(this, result.detail(), result.image()),
                     message -> showDetailError(this, message));
+        } else if (opensMyPosts(account.role(), notification)) {
+            navigation.open(Page.MY_ITEMS);
         } else if (itemId != null) {
             openPublicDetail(itemId);
         }
+    }
+
+    /**
+     * 认领流程发给物品发布者的通知不携带认领编号（发布者无权查看审核证明）。
+     * 这类通知需要到“我的发布”中核实交付，而不能只打开只读的公开详情。
+     */
+    static boolean opensMyPosts(UserRole role, Notification notification) {
+        return role == UserRole.STUDENT
+                && notification.getClaimId() == null
+                && notification.getItemId() != null
+                && (notification.getType() == NotificationType.CLAIM_REVIEW
+                || notification.getType() == NotificationType.RETURN_CONFIRMATION);
     }
 
     private void showDetailError(Component parent, String message) {

@@ -21,6 +21,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -181,6 +182,15 @@ class AuthServiceTest {
         registerStudent(STUDENT_NAME, STUDENT_NUMBER);
         disable(STUDENT_NAME);
         assertInvalidLogin(STUDENT_NAME, studentPassword());
+    }
+
+    @Test
+    void rejectsOversizedLoginWithoutRunningPasswordDerivation() {
+        registerStudent(STUDENT_NAME, STUDENT_NUMBER);
+        char[] oversized = new char[AuthService.PASSWORD_MAX + 1];
+        Arrays.fill(oversized, 'a');
+        assertInvalidLogin(STUDENT_NAME, oversized);
+        assertInvalidLogin("missing_user", oversized);
     }
 
     @Test

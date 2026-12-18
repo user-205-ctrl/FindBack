@@ -173,6 +173,44 @@ class ClaimWorkflowTest {
     }
 
     @Test
+    void oneLostReportCannotBeReusedForAnotherClaimAfterApproval() {
+        long firstFound = post(finder, ItemType.FOUND);
+        long secondFound = post(finder, ItemType.FOUND);
+        long lost = post(owner, ItemType.LOST);
+        assertTrue(owner.claims.linkablePosts(owner.account).stream().anyMatch(item -> item.id() == lost));
+        long firstClaim = approved(firstFound, lost);
+
+        assertTrue(owner.claims.linkablePosts(owner.account).stream().noneMatch(item -> item.id() == lost));
+        assertThrows(ItemException.class, () -> owner.claims.apply(
+                owner.account, secondFound, lost, PROOF));
+        assertEquals(ClaimStatus.APPROVED, claim(firstClaim).getStatus());
+        assertEquals(PUBLISHED, itemStatus(lost));
+    }
+
+    @Test
+    void concurrentPendingClaimsForOneLostReportCannotBothBeApproved() {
+        long firstFound = post(finder, ItemType.FOUND);
+        long secondFound = post(finder, ItemType.FOUND);
+        long lost = post(owner, ItemType.LOST);
+        long first = owner.claims.apply(owner.account, firstFound, lost, PROOF);
+        long second = owner.claims.apply(owner.account, secondFound, lost, PROOF);
+
+        admin.claims.review(admin.account, first, true, "已核实独有特征");
+        assertThrows(ItemException.class, () -> admin.claims.review(
+                admin.account, second, true, "已核实独有特征"));
+        assertEquals(ClaimStatus.APPROVED, claim(first).getStatus());
+        assertEquals(ClaimStatus.PENDING_REVIEW, claim(second).getStatus());
+        assertEquals(ItemStatus.PUBLISHED, itemStatus(secondFound));
+
+        admin.claims.release(admin.account, first, "交接失败，重新开放");
+        assertTrue(owner.claims.linkablePosts(owner.account).stream().anyMatch(item -> item.id() == lost));
+        admin.claims.review(admin.account, second, true, "重新核实独有特征");
+        assertEquals(ClaimStatus.REJECTED, claim(first).getStatus());
+        assertEquals(ClaimStatus.APPROVED, claim(second).getStatus());
+        assertEquals(ItemStatus.CLAIM_VERIFYING, itemStatus(secondFound));
+    }
+
+    @Test
     void simultaneousApplicationsCannotDuplicateAnActiveClaim() throws Exception {
         long found = post(finder, ItemType.FOUND);
         Callable<Boolean> submit = () -> {
@@ -350,6 +388,29 @@ class ClaimWorkflowTest {
         long revision = finder.items.ownDetail(finder.account, found).revision();
         assertThrows(ItemException.class, () -> finder.items.edit(finder.account, found, revision, draft("......"),
                 new ItemService.ImageEdit(true, null)));
+    }
+
+    @Test
+    void linkedLostReportCannotBeEditedOrClosedWhileItsClaimIsActive() {
+        long found = post(finder, ItemType.FOUND);
+        long lost = post(owner, ItemType.LOST);
+        long claim = owner.claims.apply(owner.account, found, lost, PROOF);
+
+        var pendingRevision = owner.items.ownDetail(owner.account, lost).revision();
+        assertThrows(ItemException.class, () -> owner.items.edit(owner.account, lost, pendingRevision,
+                draft("编辑后的隐藏特征"), new ItemService.ImageEdit(true, null)));
+        assertThrows(ItemException.class, () -> owner.items.closePost(owner.account, lost, pendingRevision));
+        assertEquals(PUBLISHED, itemStatus(lost));
+        assertEquals(ClaimStatus.PENDING_REVIEW, claim(claim).getStatus());
+
+        admin.claims.review(admin.account, claim, true, "已核实独有特征");
+        var approvedRevision = owner.items.ownDetail(owner.account, lost).revision();
+        assertThrows(ItemException.class, () -> owner.items.edit(owner.account, lost, approvedRevision,
+                draft("交接中篡改后的隐藏特征"), new ItemService.ImageEdit(true, null)));
+        assertThrows(ItemException.class, () -> owner.items.closePost(owner.account, lost, approvedRevision));
+        assertEquals(PUBLISHED, itemStatus(lost));
+        assertEquals(ClaimStatus.APPROVED, claim(claim).getStatus());
+        assertEquals(ItemStatus.CLAIM_VERIFYING, itemStatus(found));
     }
 
     private boolean tryApprove(Client reviewer, long id) {

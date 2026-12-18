@@ -107,6 +107,19 @@ public final class SQLiteClaimDao extends SQLiteDao implements ClaimDao {
     }
 
     @Override
+    public boolean hasApprovedClaimForLostItem(Connection connection, long lostItemId) {
+        String sql = "SELECT EXISTS (SELECT 1 FROM claims WHERE lost_item_id = ? AND status = 'APPROVED')";
+        return useConnection(connection, "检查关联寻物启事占用失败", shared -> {
+            try (PreparedStatement statement = shared.prepareStatement(sql)) {
+                statement.setLong(1, lostItemId);
+                try (ResultSet row = statement.executeQuery()) {
+                    return row.next() && row.getBoolean(1);
+                }
+            }
+        });
+    }
+
+    @Override
     public List<Handover> findHandovers(long publisherId) {
         String sql = """
                 SELECT c.id, c.item_id, c.applicant_confirmed_at, c.publisher_confirmed_at
